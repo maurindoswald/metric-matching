@@ -12,6 +12,7 @@ from metric_matching.utils.spectra import batched_eig_of_UtU
 d = 8
 D = 64
 B = 1000
+noise_level = 0.01
 
 
 
@@ -54,7 +55,9 @@ def evaluate_point(model, points, h_value, d, D):
 
 
 # model = load_metric_model_from_checkpoint(preferred_root="outputs/metric/sphere/2026-11-17_12-45-50/checkpoints", epoch=2799).eval()
-model = load_metric_model_from_checkpoint(preferred_root="outputs/metric/sphere/2026-11-25_11-45-44/checkpoints", epoch=2999).eval()
+# model = load_metric_model_from_checkpoint(preferred_root="outputs/metric/sphere/2026-11-25_11-45-44/checkpoints", epoch=2999).eval()
+# model = load_metric_model_from_checkpoint(preferred_root="outputs/metric/sphere/2026-11-25_11-45-44/checkpoints", epoch=2899).eval()
+model = load_metric_model_from_checkpoint(preferred_root="outputs/metric/sphere/2026-12-07_12-48-18_noiselevel_01/checkpoints", epoch=2899).eval()
 
 torch.manual_seed(0)
 base = torch.randn((B, d+1), dtype=torch.float32)
@@ -62,6 +65,8 @@ base = base/torch.norm(base, dim=1, keepdim=True)
 x_test_point = torch.zeros((B, D), dtype=torch.float32)
 
 x_test_point[:, :d+1] = base
+if noise_level > 0.0:
+    x_test_point += torch.randn((B, D))*noise_level 
 
 result = evaluate_point(model, x_test_point, h_value=0.0625, d=d, D=D)
 U = result["factor"]

@@ -1,13 +1,11 @@
 import torch
+import matplotlib.pylab as plt
 import numpy as np
 
 
-# class DiffusionOptimization():
-
-import torch
-
 
 class DiffOpt_Quadratic:
+    """Minimize f(x)=x.T@A@x on a Manifold using the learned CDC operator"""
 
     def __init__(
         self,
@@ -73,6 +71,26 @@ class DiffOpt_Quadratic:
         P[:, :d+1, :d+1] = torch.eye(d+1) - n.unsqueeze(-1) @ n.unsqueeze(-2)
         return P
 
+    
+
+    def determine_intrinsic_dim(self, h):
+        pred = self.model(h, self.current_x)    
+        U = pred.transpose(1,2)
+        C = U.transpose(-1,-2) @ U
+        evals, V = torch.linalg.eigh(C)
+
+        evals_desc = torch.flip(evals, dims=[1]).squeeze()
+        ratios = []
+        for i in range(1,evals_desc.shape[0]):
+            ratio = evals_desc[i-1]/evals_desc[i].clamp_min(1e-12)
+            ratios.append(ratio)
+        intrinsic = torch.argmax(torch.Tensor(ratios))
+        self.d = intrinsic.item()
+        
+        plt.plot(np.arange(16),evals.detach().numpy().reshape(-1), linestyle="-", marker="o")    
+        plt.grid(True)
+        plt.title("Eigenvalues")
+    
     def calc_gradient(self, projector):
 
         # Euclidean gradient
@@ -114,6 +132,7 @@ class DiffOpt_Quadratic:
             device=self.current_x.device,
             dtype=self.current_x.dtype
         )
+        self.determine_intrinsic_dim(h)
 
         history = []
 
@@ -125,11 +144,13 @@ class DiffOpt_Quadratic:
             grad_norm = torch.linalg.norm(grad).item()
             loss = self.loss_function_val(self.current_x).mean().item()
 
+            manifold_err = torch.abs(torch.norm(self.current_x, dim=-1)-1.0).item() + torch.norm(self.current_x[:,self.d+1:],dim=-1).item()
             history.append({
                 "iteration": iteration,
                 "loss": loss,
                 "gradient_norm": grad_norm,
                 "step_size": self.step_size,
+                "manifold_err": manifold_err
             })
 
             if grad_norm < self.convergence_eps:
@@ -194,106 +215,7 @@ class DiffOpt_Quadratic:
         }    
 
 
-# class DiffOpt_Quadratic:
-#     """Optimize f(x)=x.T@A@x on a Manifold expressed by the learned CDC operator"""
-    
-#     def __init__(
-#         self, 
-#         model, 
-#         A, 
-#         x0, 
-#         max_iterations = 500,
-#         beta=0.95, 
-#         iter_ls_max = 100, 
-#         convergence_eps = 1e-3
-#     ) -> None:
-    
-#         self.model = model
-#         self.A = A
 
-#         self.current_x = x0
-#         self.last_x = 0
-#         self.convergence_eps = convergence_eps
-#         self.current_grad = 0
-#         self.proj = None
-
-#         self.max_iterations = max_iterations
-        
-#         # line search parameter
-#         self.beta = beta
-#         self.iter_ls_max = iter_ls_max
-#         self.current_step_sz = 0.1
-        
-
-#     def calc_step_size(self):
-#         c1 = 1e-4
-#         c2 = 0.9
-#         alpha = 0.1
-#         alpha_ls = 0.1
-#         for _ in range(self.iter_ls_max):
-#             # alpha = self.current_step_sz
-#             x_k = self.current_x
-#             # proj = self.model(h, x_k)
-#             # self.calc_intrinsic_grad()
-#             # gamma = self.current_x - alpha*self.proj*self.current_grad
-#             gamma = self.current_x - alpha*self.current_grad
-#             f = self.loss_function_val(x_k)
-#             armijo = self.loss_function_val(gamma) < f - c1*alpha*(self.current_grad*self.current_grad).sum()
-#             # wolff = torch.dot()
-#             # if armijo and wolff:
-#                 # alpha_ls = alpha
-#             if armijo:
-#                 alpha_ls = alpha
-#                 break
-#             alpha = self.beta*alpha
-
-#         self.current_step_sz = alpha_ls
-
-
-#     def loss_function_val(self,x):
-#         return torch.sum(x@self.A * x, dim=1)
- 
-#     def calc_intrinsic_grad(self):
-#         # proj = self.model(h, self.current_x)
-#         eukl_grad = self.current_x @ (self.A + torch.transpose(self.A, -2, -1)) 
-#         self.current_grad = eukl_grad @ self.proj 
-
-#     def line_search(self):    
-#         self.calc_step_size()
-#         next_x = self.current_x - self.current_step_sz*(self.current_grad) #@ self.proj)
-#         self.last_x = self.current_x
-#         self.current_x = next_x
-
-#     def optimize(self,h_value=7.0):
-#         # h_tensor = torch.as_tensor(h, device=self.current_x.device, dtype=self.current_x.dtype)
-#         h = torch.full((self.current_x.shape[0],), h_value, device=self.current_x.device, dtype=self.current_x.dtype)
-#         iteration=0
-#         for i in range(self.max_iterations):
-#             pred = self.model(h,self.current_x)
-#             self.proj = pred.transpose(-2,-1) @ pred
-#             self.proj = self.proj.squeeze(0)
-#             self.calc_intrinsic_grad()
-#             self.line_search()
-#             if torch.norm(self.current_x-self.last_x) < self.convergence_eps:
-#                 # print(f"Minimizer: {self.current_x}")
-#                 # print(f"Minimum: {self.loss_function_val()}")
-#                 iteration = i
-#                 break
-#         return {"minimizer": self.current_x, "minimum": self.loss_function_val(self.current_x), "iterations": iteration+1}
-
-#     # def ground_truth(self, d):
-#     #     A_local = self.A[:d+1, :d+1]
-#     #     eigval, eigvec = torch.linalg.eigh(A_local)
-
-#     #     v_min = eigvec[:, 0]
-#     #     minimizer = torch.zeros_like(self.current_x)
-
-#     #     minimizer[:, :d+1] = v_min
-
-#     #     return {
-#     #         "gt_minimizer": minimizer,
-#     #         "gt_minimum": eigval[0],
-#     #     }
     
 
 

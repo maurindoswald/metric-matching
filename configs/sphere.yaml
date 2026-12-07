@@ -21,7 +21,7 @@ data:
   num_workers: 4
   d: 8
   D: 64
-  noise_level: 0.0
+  noise_level: 0.01
 
 model:
   name: mlp
